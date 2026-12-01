@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Mohammed Hassaan Ghayas</title>
+  <meta name="description" content="Portfolio of Mohammed Hassaan Ghayas: code, camera and the people in between, told as a drive across a painted desert." />
+  <meta name="theme-color" content="#1c1714" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Geist+Mono:wght@400;500&family=Geist:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+
+  <div id="stage" aria-hidden="true"><canvas id="gl"></canvas></div>
+
+  <!-- loader: dark grain, a small red emblem in a thin ring that fills as assets load -->
+  <div id="intro" aria-hidden="true">
+    <div class="ld-mark" id="ldMark">
+      <svg class="ld-ring" viewBox="0 0 64 64"><circle class="ld-ring-bg" cx="32" cy="32" r="30" /><circle class="ld-ring-fg" id="ldRing" cx="32" cy="32" r="30" /></svg>
+      <span class="ld-mono">MHG</span>
+    </div>
+  </div>
+
+  <header class="nav" id="nav">
+    <a class="mark" href="#/" data-goto="0" aria-label="Mohammed Hassaan Ghayas, back to the start">HASSAAN<span>GHAYAS</span></a>
+    <div class="nav-right">
+      <a class="btn-primary small" href="#contact" data-ride="905"><span>Let's talk</span></a>
+      <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="menu"><span></span><span></span><b class="sr">Menu</b></button>
+    </div>
+  </header>
+
+  <!-- hero corner block (the name itself stands in the 3D scene, behind the car) -->
+  <section class="hero-meta" id="heroMeta" aria-labelledby="heroTitle">
+    <h1 class="sr" id="heroTitle">Mohammed Hassaan Ghayas</h1>
+    <p class="caps" id="heroRoles"></p>
+    <p class="hero-line">Code, camera and the people in between. A drive through the work.</p>
+    <a class="btn-primary small" href="#contact" data-ride="905"><span>Let's talk</span></a>
+  </section>
+
+  <!-- beat captions -->
+  <p class="caption caps" id="caption" aria-live="polite"></p>
+  <div class="slice-title display" id="sliceTitle" aria-hidden="true"></div>
+
+  <!-- chapter panels -->
+  <aside class="panel panel-right" id="projectPanel" aria-live="polite"></aside>
+  <aside class="panel panel-right" id="cinemaPanel"></aside>
+  <aside class="panel panel-left" id="togetherPanel"></aside>
+  <section class="contact" id="contact" aria-labelledby="contactTitle"></section>
+  <footer class="foot" id="foot"></footer>
+
+  <!-- progress -->
+  <nav class="progress" aria-label="Chapters"><div class="progress-track"><i id="progressFill"></i></div><div class="progress-ticks" id="ticks"></div></nav>
+  <button class="sound caps" id="soundBtn" aria-pressed="false">Sound off</button>
+  <!-- shown only during the "Let's talk" drive -->
+  <div class="ride-ui" id="rideUi" aria-live="polite">
+    <span class="caps ride-label">The scenic route</span>
+    <button class="btn-line ride-skip" id="rideSkip">Skip the drive <span aria-hidden="true">→</span></button>
+  </div>
+
+  <!-- menu -->
+  <div class="menu" id="menu" aria-hidden="true">
+    <button class="menu-close" id="menuClose" aria-label="Close menu">×</button>
+    <nav class="menu-links display" id="menuLinks"></nav>
+    <div class="menu-cards" id="menuCards"></div>
+    <div class="menu-foot caps" id="menuFoot"></div>
+  </div>
+
+  <div class="page" id="page" aria-hidden="true"></div>
+  <div class="wipe" id="wipe" aria-hidden="true"><i></i><i></i></div>
+
+  <div class="cursor" id="cursor" aria-hidden="true">
+    <i class="c-dot"></i><i class="br tl"></i><i class="br tr"></i><i class="br bl"></i><i class="br br4"></i>
+    <span class="c-label mono" id="cursorLabel"></span>
+  </div>
+
+  <main id="content" class="sr"></main>
+  <div id="scroller" aria-hidden="true"></div>
+  <noscript><p style="padding:2rem">This portfolio needs JavaScript for its painted 3D scenes.</p></noscript>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

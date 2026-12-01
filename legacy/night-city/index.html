@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Mohammed Hassaan Ghayas — Night City</title>
+  <meta name="description" content="Portfolio of Mohammed Hassaan Ghayas: code, camera and leadership, told as a night drive through a city of screens." />
+  <meta name="theme-color" content="#07080C" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Geist+Mono:wght@400;500&family=Geist:wght@400;500&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+
+  <!-- 3D stage -->
+  <div id="stage" aria-hidden="true">
+    <canvas id="gl"></canvas>
+    <div class="grain"></div>
+  </div>
+  <div id="cut" aria-hidden="true"></div>
+
+  <!-- S00 Ignition -->
+  <div id="intro" aria-hidden="true">
+    <div class="intro-name" id="introName"></div>
+    <svg class="tach" viewBox="0 0 400 220" id="tach">
+      <path class="tach-arc" d="M40 200 A160 160 0 0 1 360 200" />
+      <g id="tachTicks"></g>
+      <line class="tach-needle" id="tachNeedle" x1="200" y1="200" x2="200" y2="62" />
+    </svg>
+    <div class="intro-count mono" id="introCount">000</div>
+    <div class="lamps"><span class="lamp"></span><span class="lamp"></span></div>
+    <div class="beam" id="beam"></div>
+  </div>
+
+  <!-- Navigation -->
+  <header class="nav" id="nav">
+    <div class="nav-left">
+      <a class="pill mono" href="#/" data-goto="0" aria-label="Back to the start">MHG</a>
+      <div class="rec mono" aria-hidden="true"><span class="rec-dot"></span><span id="timecode">00:00:00:00</span></div>
+    </div>
+    <div class="nav-right">
+      <a class="btn-neon small" href="#contact" data-goto="790"><span>Let's talk</span><i class="chip">→</i></a>
+      <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="menu"><span></span><span></span><b class="sr">Menu</b></button>
+    </div>
+  </header>
+
+  <!-- Hero overlay (S01) -->
+  <section class="hero" id="hero" aria-labelledby="heroTitle">
+    <p class="serif red hero-first">Mohammed</p>
+    <h1 class="display hero-name" id="heroTitle">HASSAAN GHAYAS</h1>
+    <p class="mono hero-roles" id="heroRoles"></p>
+  </section>
+
+  <!-- HUD -->
+  <div class="hud" aria-hidden="false">
+    <nav class="odo" aria-label="Chapters">
+      <div class="odo-track"><div class="odo-fill" id="odoFill"></div></div>
+      <div class="odo-ticks" id="odoTicks"></div>
+    </nav>
+    <div class="speed mono" id="speed" aria-hidden="true"><b id="speedVal">000</b> km/h</div>
+    <button class="sound mono" id="soundBtn" aria-pressed="false">Sound off</button>
+  </div>
+
+  <div class="stamp display" id="stamp" aria-hidden="true">01 · Code</div>
+
+  <!-- Chapter panels -->
+  <aside class="panel panel-right" id="projectPanel" aria-live="polite"></aside>
+  <aside class="panel panel-left" id="cinemaPanel"></aside>
+  <aside class="panel panel-left" id="dinerPanel"></aside>
+  <section class="contact" id="contact" aria-labelledby="contactTitle"></section>
+  <footer class="foot mono" id="foot"></footer>
+  <aside class="panel panel-center" id="screenPanel" role="dialog" aria-modal="false" aria-labelledby="screenPanelTitle"></aside>
+
+  <!-- Screen hotspots for keyboard users (positioned over the 3D screens) -->
+  <div id="hotspots"></div>
+
+  <!-- Menu: city map -->
+  <div class="menu" id="menu" aria-hidden="true">
+    <div class="menu-inner">
+      <p class="mono label">City map</p>
+      <div class="menu-cards" id="menuCards"></div>
+    </div>
+  </div>
+
+  <!-- Project / video pages -->
+  <div class="page" id="page" aria-hidden="true"></div>
+  <div class="wipe" id="wipe" aria-hidden="true"><i></i><i></i></div>
+
+  <!-- Cursor -->
+  <div class="cursor" id="cursor" aria-hidden="true">
+    <i class="c-dot"></i><i class="br tl"></i><i class="br tr"></i><i class="br bl"></i><i class="br br4"></i>
+    <span class="c-label mono" id="cursorLabel"></span>
+  </div>
+
+  <!-- Real text for screen readers and search engines -->
+  <main id="content" class="sr"></main>
+
+  <div id="scroller" aria-hidden="true"></div>
+
+  <noscript><p style="padding:2rem;color:#F2ECE4">This portfolio needs JavaScript for its 3D city.</p></noscript>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

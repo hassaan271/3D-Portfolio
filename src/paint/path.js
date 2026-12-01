@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
 // Keyframe tracks in absolute scroll units (vh).
-// Camera keys: { at, pos, look, f (focal mm), roll (deg) }; pos/look may be
+// Camera keys: { at, pos, look, f (focal mm), roll (deg), rig }; pos/look may be
+// rig: 0 locked-off (tripod, crane), 1 hard-mounted to the car (road vibration); default 0.4.
 // [x,y,z] or { rel: [x,y,z] } relative to the car. Segments ease with power2.inOut.
 // Car keys: [[vh, z], ...] interpolated with a monotone cubic so speed is smooth.
 
@@ -51,19 +52,20 @@ function smooth(xs, ys, x) {
   return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * slope(i) + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * slope(i + 1);
 }
 
-const ch = Array.from({ length: 8 }, () => []);
+const ch = Array.from({ length: 9 }, () => []);
 export function evalCamera(keys, vh, car, out) {
   const xs = keys.map((k) => k.at);
   ch.forEach((c) => (c.length = 0));
   for (const k of keys) {
     const p = res(k.pos, car); ch[0].push(p.x); ch[1].push(p.y); ch[2].push(p.z);
     const l = res(k.look, car); ch[3].push(l.x); ch[4].push(l.y); ch[5].push(l.z);
-    ch[6].push(k.f ?? 28); ch[7].push(k.roll ?? 0);
+    ch[6].push(k.f ?? 28); ch[7].push(k.roll ?? 0); ch[8].push(k.rig ?? 0.4);
   }
   out.pos.set(smooth(xs, ch[0], vh), smooth(xs, ch[1], vh), smooth(xs, ch[2], vh));
   out.look.set(smooth(xs, ch[3], vh), smooth(xs, ch[4], vh), smooth(xs, ch[5], vh));
   out.f = smooth(xs, ch[6], vh);
   out.roll = smooth(xs, ch[7], vh);
+  out.rig = smooth(xs, ch[8], vh);
   return out;
 }
 

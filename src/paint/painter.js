@@ -108,15 +108,18 @@ void main() {
 
 const finishFrag = /* glsl */ `
 uniform sampler2D tDiffuse, tPaper;
-uniform float uTime, uGrain, uVig, uSharp;
+uniform float uTime, uGrain, uVig, uSharp, uBars, uWeave;
 uniform vec2 uRes;
 varying vec2 vUv;
 float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec2 px = 1.0 / uRes;
-  vec3 c0 = texture2D(tDiffuse, vUv).rgb;
-  vec3 nb = texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb
-          + texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb;
+  // gate weave: the frame drifts a fraction of a pixel, as film does in a projector gate
+  float ft = floor(uTime * 24.0);
+  vec2 uv = vUv + uWeave * px * vec2(h(vec2(ft, 1.3)) - 0.5, (h(vec2(ft, 7.9)) - 0.5) * 1.6) * 0.9;
+  vec3 c0 = texture2D(tDiffuse, uv).rgb;
+  vec3 nb = texture2D(tDiffuse, uv + vec2(px.x, 0.)).rgb + texture2D(tDiffuse, uv - vec2(px.x, 0.)).rgb
+          + texture2D(tDiffuse, uv + vec2(0., px.y)).rgb + texture2D(tDiffuse, uv - vec2(0., px.y)).rgb;
   vec3 c1 = max(c0 + (c0 - nb * 0.25) * uSharp, 0.0);   // unsharp mask for crisp edges
   gl_FragColor = vec4(c1, 1.0);
   #include <tonemapping_fragment>
@@ -127,6 +130,9 @@ void main() {
   col += (h(vUv * uRes + fract(uTime) * 91.0) - 0.5) * uGrain; // film grain
   vec2 q = vUv - 0.5;
   col *= 1.0 - uVig * dot(q, q);
+  // scope letterbox: hard black bars top and bottom (1 px anti-aliased edge)
+  float e = min(vUv.y, 1.0 - vUv.y);
+  col *= smoothstep(uBars - px.y, uBars + px.y, e);
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -160,7 +166,13 @@ function paperTexture() {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 
-export function createPainter(renderer, { lowPower, paint = false }) {
+/** Height of each letterbox bar, as a fraction of the screen, for a given screen aspect.
+ *  Landscape screens narrower than scope get bars; portrait phones and ultrawides do not. */
+export function barsFor(aspect, scope) {
+  return aspect < 1.15 || aspect >= scope ? 0 : (1 - aspect / scope) / 2;
+}
+
+export function createPainter(renderer, { lowPower, paint = false, scope = 2.39, weave = true }) {
   const opts = { type: THREE.HalfFloatType, depthBuffer: true };
   const rtA = new THREE.WebGLRenderTarget(1, 1, { ...opts, samples: lowPower ? 0 : 4 });
   const rtB = new THREE.WebGLRenderTarget(1, 1, { ...opts, samples: lowPower ? 0 : 4 });
@@ -180,7 +192,7 @@ export function createPainter(renderer, { lowPower, paint = false }) {
   }));
   const finish = new FullScreenQuad(new THREE.ShaderMaterial({
     vertexShader: quadVert, fragmentShader: finishFrag, depthTest: false, depthWrite: false, toneMapped: true,
-    uniforms: { tDiffuse: { value: rtD.texture }, tPaper: { value: paper }, uTime: { value: 0 }, uGrain: { value: 0.014 }, uVig: { value: 0.32 }, uSharp: { value: 0.55 }, uRes: { value: res } },
+    uniforms: { tDiffuse: { value: rtD.texture }, tPaper: { value: paper }, uTime: { value: 0 }, uGrain: { value: 0.014 }, uVig: { value: 0.32 }, uSharp: { value: 0.55 }, uBars: { value: 0 }, uWeave: { value: 1 }, uRes: { value: res } },
   }));
 
   function setSize(w, h) {
@@ -189,7 +201,11 @@ export function createPainter(renderer, { lowPower, paint = false }) {
     [rtA, rtB, rtC, rtD].forEach((rt) => rt.setSize(W, H));
     res.set(W, H);
     kuwahara.material.uniforms.uTexel.value.set(1 / W, 1 / H);
+    const bars = barsFor(w / h, scope);
+    finish.material.uniforms.uBars.value = bars;
+    document.documentElement.style.setProperty('--bar', `${Math.round(bars * h)}px`);
   }
+  finish.material.uniforms.uWeave.value = weave ? 1 : 0;
 
   /** a, b: { scene, camera }. p in 0..1, type 0 paint / 1 diagonal / 2 pixel. */
   function render(a, b, p, type, time) {

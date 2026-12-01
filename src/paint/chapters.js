@@ -26,6 +26,11 @@ export const TRANSITIONS = [
 ];
 export const RESTS = [330, 365, 400, 435, 590, 740, 905];
 
+// One format for the whole film: the 16:9 frame cropped to 2.39:1 scope with black bars top
+// and bottom. Every shot below is composed for that window (subjects kept inside the middle 74%).
+export const SCOPE = 2.39;
+const STILL = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const rel = (x, y, z) => ({ rel: [x, y, z] });
 
 // empty space below each painted cut-out's drawing (fraction of image height), measured from the art
@@ -60,7 +65,8 @@ function craneArc(from, to, steps = 14) {
       at: from + (to - from) * u,
       pos: rel(r * Math.cos(el) * Math.sin(az), r * Math.sin(el), -r * Math.cos(el) * Math.cos(az)),
       look: rel(0.2 * (1 - e), 0.75 * (1 - e), 0.2 + 1.8 * e),
-      f: 30 + 2 * e, roll: 2 * (1 - e),
+      // the lens widens as it climbs so the overhead takes in the whole desert; locked-off crane
+      f: 30 - 4 * e, roll: 0, rig: 0.15 * (1 - e),
     });
   }
   return keys;
@@ -163,7 +169,7 @@ function base(A, o) {
   car.group.add(shadow);
   const dust = createDust(o.dust);
   car.group.add(dust.group);
-  return { scene, camera, backdrop, ground, road, car, dust, sun, catcher, state: { pos: V(0, 0, 0), look: V(0, 0, 0), f: 30, roll: 0 }, target: { pos: V(0, 0, 0), look: V(0, 0, 0), f: 30, roll: 0 } };
+  return { scene, camera, backdrop, ground, road, car, dust, sun, catcher, state: { pos: V(0, 0, 0), look: V(0, 0, 0), f: 30, roll: 0, rig: 0.4 }, target: { pos: V(0, 0, 0), look: V(0, 0, 0), f: 30, roll: 0, rig: 0.4 } };
 }
 
 /** Each chapter: camera keys, car keys, extras; update() places everything for a given vh. */
@@ -206,7 +212,7 @@ function chapter(A, opts, extras) {
     if (c.introK) c.target.pos.addScaledVector(INTRO_OFFSET, c.introK); // opening glide from high and far
     const k = fresh ? 1 : 1 - Math.exp(-dt * 3.6); // ~0.3 s glide: fast flicks become one smooth move
     relPos.lerp(c.target.pos, k); relLook.lerp(c.target.look, k);
-    c.state.f += (c.target.f - c.state.f) * k; c.state.roll += (c.target.roll - c.state.roll) * k;
+    c.state.f += (c.target.f - c.state.f) * k; c.state.roll += (c.target.roll - c.state.roll) * k; c.state.rig += (c.target.rig - c.state.rig) * k;
     c.state.pos.copy(relPos).add(carPos); c.state.look.copy(relLook).add(carPos);
     // cursor orbit: swing the camera around its target, damped
     orbit.yaw += ((mouse.x * (opts.orbit ?? 0.12)) - orbit.yaw) * Math.min(1, dt * 3);
@@ -217,6 +223,16 @@ function chapter(A, opts, extras) {
     camPos.copy(c.state.look).add(tmp);
     c.camera.setFocalLength(c.state.f * (innerWidth < innerHeight ? 0.6 : 1));
     aim(c.camera, camPos, c.state.look, c.state.roll);
+    // the operator: a camera hard-mounted to the car picks up the road (fast, small, only while
+    // moving); a locked-off or craned camera only breathes. Long lenses magnify angular shake,
+    // so amplitude falls with focal length the way a heavier rig would steady it.
+    if (!STILL) {
+      const amp = Math.sqrt(30 / c.state.f), rig = c.state.rig, road = rig * moving * amp, breathe = (1 - rig) * amp;
+      c.camera.rotateX(road * (Math.sin(t * 17.3) * 0.0007 + Math.sin(t * 26.1 + 1.7) * 0.0005) + breathe * (Math.sin(t * 0.71) * 0.0011 + Math.sin(t * 1.13 + 2) * 0.0006));
+      c.camera.rotateY(road * Math.sin(t * 11.7 + 0.4) * 0.0004 + breathe * Math.sin(t * 0.53 + 1) * 0.0014);
+      c.camera.rotateZ(road * Math.sin(t * 9.3 + 2.2) * 0.0009);
+      c.camera.position.y += road * (Math.sin(t * 21.7) * 0.004 + Math.sin(t * 6.1) * 0.003);
+    }
     // sun shadow box rides with the car
     c.sun.position.copy(carPos).addScaledVector(c.sun.userData.dir, 40); c.sun.target.position.copy(carPos);
     c.catcher.position.set(carPos.x, 0.03, carPos.z);
@@ -243,17 +259,30 @@ export function buildChapters(A) {
     cruise: () => 13,
     carZ: [[0, 0], [300, 0]],
     cam: [
-      // rear three-quarter hero -> side -> front three-quarter
-      { at: 0, pos: rel(-3.4, 0.85, -8.4), look: rel(0.6, 1.25, 6), f: 30, roll: -9 },
-      { at: 28, pos: rel(-3.2, 0.85, -7.8), look: rel(0.6, 1.25, 6), f: 30, roll: -9 },
-      { at: 80, pos: rel(-6.2, 1.0, 0.4), look: rel(0, 0.8, 0.6), f: 32, roll: -3 },
-      { at: 125, pos: rel(-4.2, 0.95, 6.8), look: rel(0.2, 0.75, 0.2), f: 30, roll: 3 },
-      { at: 142, pos: rel(-4.4, 1.1, 6.6), look: rel(0.2, 0.75, 0.2), f: 30, roll: 2 },
-      ...craneArc(142, 250),
+      // SHOT 1 - the title. Chase car, rear three-quarter, 28mm: wide enough to stand the name in
+      // the desert behind the car. A 3 deg lean for energy, not a Dutch angle.
+      { at: 0, pos: rel(-3.4, 0.8, -8.4), look: rel(0.6, 1.75, 6), f: 28, roll: -3, rig: 0.7 },
+      // slow push in as the name fades: same lens, the camera closes the distance
+      { at: 30, pos: rel(-3.0, 0.78, -7.0), look: rel(0.5, 1.5, 6), f: 30, roll: -2, rig: 0.8 },
+      // SHOT 2 - side tracking on an arm at hub height, 40mm: flat, low, the car fills the
+      // scope frame lengthways while the desert streams past behind it
+      { at: 72, pos: rel(-7.6, 0.62, 0.2), look: rel(0, 0.74, 0.2), f: 35, roll: 0, rig: 1 },
+      // SHOT 3 - bumper cam, front three-quarter, 24mm close and low: the wide lens stretches the
+      // nose toward us so the car looms over the camera
+      { at: 104, pos: rel(-2.9, 0.42, 5.4), look: rel(0.3, 0.8, 0), f: 24, roll: 0, rig: 1 },
+      { at: 122, pos: rel(-3.2, 0.46, 5.9), look: rel(0.3, 0.78, 0), f: 24, roll: 0, rig: 1 },
+      // SHOT 4 - the long lens. Camera car 38 m ahead on a 90mm: compression flattens car, road
+      // and mesas into one plane, the whole desert pressing in on it
+      { at: 146, pos: rel(-1.2, 1.2, 32), look: rel(0, 0.9, 0), f: 100, roll: 0, rig: 0.9 },
+      { at: 160, pos: rel(-1.4, 1.25, 30), look: rel(0, 0.9, 0), f: 96, roll: 0, rig: 0.9 },
+      // SHOT 5 - dolly zoom into the crane: the camera rushes from 35 m to 8 m while the lens opens
+      // from 88 to 30mm, so the car holds its size while the world behind it opens up
+      { at: 176, pos: rel(-4.44, 0.98, 6.58), look: rel(0.2, 0.75, 0.2), f: 30, roll: 0, rig: 0.3 },
+      ...craneArc(176, 252),
       // keeps climbing into the incoming cloud bank (transition 248-312), as if flying up into it
-      { at: 262, pos: rel(0, 38, -6), look: rel(0, 0, 2), f: 32, roll: 0 },
-      { at: 285, pos: rel(0, 55, -8), look: rel(0, 0, 2.5), f: 32, roll: 0 },
-      { at: 312, pos: rel(0, 72, -10), look: rel(0, 0, 3), f: 32, roll: 0 },
+      { at: 262, pos: rel(0, 38, -6), look: rel(0, 0, 2), f: 26, roll: 0, rig: 0 },
+      { at: 285, pos: rel(0, 55, -8), look: rel(0, 0, 2.5), f: 26, roll: 0, rig: 0 },
+      { at: 312, pos: rel(0, 72, -10), look: rel(0, 0, 3), f: 26, roll: 0, rig: 0 },
     ],
   }, (c) => {
     // the name stands ~300 m out on the desert floor like a landmark: fixed in the landscape,
@@ -299,20 +328,29 @@ export function buildChapters(A) {
     // continuous drive: slow past each billboard (never stopped), faster between them
     carZ: [[248, B[0] - 41], ...B.flatMap((z, i) => { const R = 330 + i * 35; return [[R - 9, z - 12], [R + 9, z - 2]]; }), [470, B[3] + 16], [520, B[3] + 42]],
     cam: [
-      { at: 248, pos: [-3, 1.5, B[0] - 52], look: [9, 4.5, B[0]], f: 30, roll: -2 },
-      { at: 295, pos: [-3.1, 1.5, B[0] - 36], look: [10, 5, B[0] + 1], f: 30, roll: -2 },
+      { at: 248, pos: [-3, 1.5, B[0] - 52], look: [9, 4.2, B[0]], f: 32, rig: 0.8 },
+      { at: 295, pos: [-3.1, 1.5, B[0] - 36], look: [9.5, 4.6, B[0] + 1], f: 32, rig: 0.8 },
+      // one set-up per billboard so no two stops look alike; each keeps the board left of
+      // centre (the project panel sits on the right) and the car in the lower third
       ...B.flatMap((z, i) => {
         const R = 330 + i * 35;
-        const keys = [
-          { at: R - 9, pos: [-3.2, 1.5, z - 23], look: [11, 5.4, z + 1.5], f: 30, roll: -2 },
-          { at: R + 9, pos: [-3.0, 1.5, z - 13], look: [11, 5.1, z + 4], f: 30, roll: -2 },
-        ];
-        // between stops: keep rolling and let the view drift from this billboard toward the next
-        if (i < B.length - 1) keys.push({ at: R + 17.5, pos: [-2.9, 1.5, (z + B[i + 1]) / 2 - 18], look: [10.5, 5, (z + B[i + 1]) / 2 + 3], f: 30, roll: -2 });
+        const SETUPS = [
+          // 1 - eye-level tracking, 32mm: the plain establishing frame, slow push past the board
+          [{ pos: [-3.2, 1.6, z - 23], look: [9.5, 3.9, z + 1.5], f: 32, rig: 0.8 }, { pos: [-3.0, 1.55, z - 14], look: [9.5, 3.8, z + 3.5], f: 34, rig: 0.8 }],
+          // 2 - low angle, 22mm at 0.45 m: the board towers, the car crosses close to the lens
+          [{ pos: [-2.6, 0.45, z - 19], look: [6.6, 5.6, z + 2], f: 22, rig: 1 }, { pos: [-2.4, 0.42, z - 11], look: [6.6, 5.4, z + 4], f: 22, rig: 1 }],
+          // 3 - long lens from far back, 65mm: compression stacks car, board and mesas together
+          [{ pos: [-1.6, 1.6, z - 50], look: [2.2, 2.7, z - 6], f: 55, rig: 0.5 }, { pos: [-1.4, 1.55, z - 40], look: [2.4, 2.7, z - 2], f: 52, rig: 0.5 }],
+          // 4 - high crane three-quarter, 30mm: looking down over the last board and the road ahead
+          [{ pos: [-6, 4.6, z - 25], look: [3.6, 1.6, z - 3], f: 26, rig: 0.1 }, { pos: [-5.6, 4.2, z - 16], look: [3.6, 1.6, z + 2], f: 26, rig: 0.1 }],
+        ][i];
+        const keys = [{ at: R - 9, ...SETUPS[0] }, { at: R + 9, ...SETUPS[1] }];
+        // between stops the camera keeps rolling with the car and drifts toward the next board
+        if (i < B.length - 1) keys.push({ at: R + 17.5, pos: [-3, 1.6, (z + B[i + 1]) / 2 - 18], look: [10, 4.8, (z + B[i + 1]) / 2 + 3], f: 32, rig: 0.8 });
         return keys;
       }),
-      { at: 470, pos: [-2, 1.4, B[3] + 4], look: [0, 2, B[3] + 50], f: 30 },
-      { at: 520, pos: [-2, 1.4, B[3] + 30], look: [0, 2, B[3] + 80], f: 30 },
+      { at: 470, pos: [-2, 1.4, B[3] + 4], look: [0, 2, B[3] + 50], f: 30, rig: 0.9 },
+      { at: 520, pos: [-2, 1.4, B[3] + 30], look: [0, 2, B[3] + 80], f: 30, rig: 0.9 },
     ],
   }, (c) => {
     const boards = B.map((z, i) => {
@@ -339,12 +377,17 @@ export function buildChapters(A) {
     grade: { top: 0x7a5a5e, exposure: 1.0 }, sunDir: V(-60, 12, 80), sun: [0xffb070, 2.4], hemi: [0xf0b590, 0x6a3020, 1.4], orbit: 0.1,
     carZ: [[500, -45], [560, 20], [640, 21], [700, 24]],
     cam: [
-      { at: 500, pos: [5, 1.4, -6], look: [0, 6, 70], f: 28 },
-      { at: 560, pos: [-4.5, 1.3, 8], look: [0, 9, 70], f: 28 },
-      { at: 580, pos: [-2.4, 1.25, 12.5], look: [0, 10, 70], f: 28 },
-      { at: 600, pos: [-2.2, 1.25, 13.2], look: [0, 10, 70], f: 28 },
-      { at: 640, pos: [0, 2.6, 6], look: [0, 11, 70], f: 26 },
-      { at: 680, pos: [0, 3.2, 4], look: [0, 12, 70], f: 26 },
+      // low wide roadside, 24mm: the car blows past the lens toward the far screen
+      { at: 500, pos: [5, 0.7, -6], look: [0, 5, 70], f: 24, rig: 0.2 },
+      // it pulls in; a 35mm from the side keeps car and screen in one frame
+      { at: 560, pos: [-4.8, 1.3, 9], look: [0, 5.6, 70], f: 35, rig: 0.4 },
+      // THE frame: dead-centre one-point perspective from behind the parked car, 35mm.
+      // Car silhouette low and centred, the screen above it, horizon dead level.
+      { at: 580, pos: [-0.6, 1.5, 8.6], look: [0, 6.6, 70], f: 35, rig: 0.2 },
+      { at: 602, pos: [0, 1.55, 10.2], look: [0, 6.8, 70], f: 36, rig: 0.15 },
+      // crane up behind the car, lens widening: the screen grows to fill the frame
+      { at: 640, pos: [0, 2.8, 6], look: [0, 10, 70], f: 28, rig: 0 },
+      { at: 680, pos: [0, 3.8, 3], look: [0, 11, 70], f: 26, rig: 0 },
     ],
   }, (c) => {
     // the painted drive-in screen
@@ -379,12 +422,16 @@ export function buildChapters(A) {
     carZ: [[660, -45], [690, -8], [706, 11], [732, 19.4], [800, 19.4]], carX: [[660, 0], [684, 0], [710, -6.2], [800, -6.2]],
     dust: { color: 0xc6b3c4, shade: 0x7a6280 },
     cam: [
-      { at: 660, pos: [7, 1.6, -10], look: [-6, 3, 32], f: 30 },
-      { at: 712, pos: [7.5, 1.7, 2], look: [-7, 3.6, 34], f: 30 },
-      { at: 733, pos: [7.2, 1.75, 6], look: [-7.5, 4.2, 36], f: 30 },
-      { at: 747, pos: [7.0, 1.75, 6.6], look: [-7.5, 4.2, 36], f: 30 },
-      { at: 800, pos: [4, 1.5, 12], look: [-9, 4.6, 40], f: 30 },
-      { at: 840, pos: [3, 1.6, 15], look: [-9, 5, 42], f: 30 },
+      // telephoto across the road, 55mm: diner and neon compressed into one wall of light,
+      // the car sliding into frame from behind the camera
+      { at: 660, pos: [9, 1.9, -20], look: [-8, 3.6, 34], f: 55, rig: 0.4 },
+      // as it pulls in, the lens backs off to 35mm and the camera drifts toward the lot
+      { at: 712, pos: [7.5, 1.6, 1], look: [-7, 3.5, 34], f: 35, rig: 0.6 },
+      // the stop: a slow handheld push toward the window, 38 -> 42mm
+      { at: 733, pos: [7.2, 1.65, 5.6], look: [-8.4, 3.7, 36], f: 38, rig: 0.3 },
+      { at: 750, pos: [6.6, 1.65, 7.4], look: [-8.6, 3.8, 36], f: 42, rig: 0.3 },
+      { at: 800, pos: [4, 1.5, 12], look: [-9, 4.6, 40], f: 32, rig: 0.4 },
+      { at: 840, pos: [3, 1.6, 15], look: [-9, 5, 42], f: 30, rig: 0.4 },
     ],
   }, (c) => {
     const diner = createSprite(neonDiner(A.diner.image), 13, { depthWrite: true, order: 1 });
@@ -412,12 +459,17 @@ export function buildChapters(A) {
     grade: { top: 0x06122e, exposure: 1.0 }, sunDir: V(30, 40, 60), sun: [0x9fb3ff, 0.6], hemi: [0x3a4a8a, 0x1a1430, 0.8], orbit: 0.12, shadow: 0.35,
     carZ: [[820, 0], [1000, 0]], dustAmt: 0,
     cam: [
-      { at: 820, pos: [-10, 1.6, -9], look: [2, 2, 12], f: 28 },
-      { at: 880, pos: [-8.2, 1.55, -6.5], look: [2, 2.8, 14], f: 28 },
-      { at: 898, pos: [-7.6, 1.5, -5.6], look: [2, 3.4, 16], f: 28 },
-      { at: 912, pos: [-7.5, 1.5, -5.4], look: [2, 3.4, 16], f: 28 },
-      { at: 960, pos: [-7.5, 1.6, -5.4], look: [1, 30, 110], f: 26 },
-      { at: 1000, pos: [-7.5, 1.8, -5.4], look: [0, 80, 140], f: 24 },
+      // long lens through the dark, 50mm: firelight, car and tent stacked close together
+      { at: 820, pos: [-16, 1.4, -18], look: [1.5, 1.5, 8], f: 50, rig: 0.2 },
+      // walk in to the fire on a 32mm, eye level
+      { at: 880, pos: [-8.6, 1.5, -7], look: [3.5, 2.5, 12], f: 32, rig: 0.3 },
+      // the conversation: locked-off, low and wide, 28mm. Car and fire in the bottom third,
+      // the night sky holds the centre for the contact card.
+      { at: 898, pos: [-7.6, 1.2, -5.6], look: [4, 3.2, 12], f: 28, rig: 0.15 },
+      { at: 912, pos: [-7.5, 1.2, -5.4], look: [4, 3.2, 12], f: 28, rig: 0.15 },
+      // last shot: tilt up from the fire into the stars as the lens opens to 20mm
+      { at: 960, pos: [-7.5, 1.4, -5.4], look: [1, 30, 110], f: 24, rig: 0 },
+      { at: 1000, pos: [-7.5, 1.8, -5.4], look: [0, 80, 140], f: 20, rig: 0 },
     ],
   }, (c) => {
     const tent = createSprite(A.tent, 4.6, { depthWrite: true, order: 1 });

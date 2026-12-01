@@ -3,7 +3,7 @@ import gsap from 'gsap';
 import Lenis from 'lenis';
 import { createPainter } from './paint/painter.js';
 import { loadCarSource } from './paint/car.js';
-import { buildChapters, loadFonts, TIMELINE, TRANSITIONS, RESTS } from './paint/chapters.js';
+import { buildChapters, loadFonts, TIMELINE, TRANSITIONS, RESTS, SCOPE } from './paint/chapters.js';
 import { createCursor, magnetic } from './ui/cursor.js';
 import { createSound } from './ui/sound.js';
 import { createPages } from './ui/pages.js';
@@ -32,7 +32,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-const painter = createPainter(renderer, { lowPower, paint: params.has('paint') });
+const painter = createPainter(renderer, { lowPower, paint: params.has('paint'), scope: SCOPE, weave: !reduced });
 
 // ---------------------------------------------------------------- loader
 let progress = 0;

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>The office cat · Mohammed Hassaan Ghayas</title>
+  <meta name="description" content="A small interactive cat: pet it with your cursor, type and it types back." />
+  <meta name="theme-color" content="#ebe3d6" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Geist+Mono:wght@400;500&family=Geist:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/cat/cat.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="back" href="/">← Back to the drive</a>
+    <button class="sound" id="sound" aria-pressed="false">Sound off</button>
+  </header>
+
+  <main class="room">
+    <div class="intro">
+      <p class="caps">After hours</p>
+      <h1 class="display">The office <span class="serif">cat</span></h1>
+      <p class="hint"><span class="only-fine">Rub its head with your cursor.</span><span class="only-touch">Rub its head with your finger.</span> Type anything and it types back. Boop the nose. Leave it alone and it naps.</p>
+    </div>
+
+    <div class="stage" id="stage">
+      <p class="bubble" id="bubble" aria-live="polite"></p>
+      <svg id="scene" viewBox="40 40 520 520" role="img" aria-label="A black cat sitting behind a keyboard">
+        <defs>
+          <filter id="soft" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="9" /></filter>
+          <filter id="capShadow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="2.2" flood-color="#1c1714" flood-opacity=".28" /></filter>
+          <radialGradient id="keyGlow"><stop offset="0" stop-color="#c9f03c" stop-opacity=".95" /><stop offset=".45" stop-color="#c9f03c" stop-opacity=".45" /><stop offset="1" stop-color="#c9f03c" stop-opacity="0" /></radialGradient>
+        </defs>
+        <!-- everything below is drawn by src/cat/main.js from one set of traced coordinates -->
+        <g id="shadow"></g>
+        <g id="catBack"></g>   <!-- tail, body silhouette, line art, face -->
+        <g id="desk"></g>      <!-- mouse, stray keycap, keyboard -->
+        <g id="catFront"></g>  <!-- front legs: drawn over the keyboard so paws can hit keys -->
+        <g id="fx"></g>        <!-- popped keycaps, hearts, z -->
+      </svg>
+      <p class="you" id="you" aria-live="off"><span class="caps">you ›</span> <span id="typed"></span><i class="caret"></i></p>
+    </div>
+
+    <button class="type-btn" id="typeBtn">Tap to type</button>
+    <input id="typeInput" class="sr" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type to the cat" />
+  </main>
+  <script type="module" src="/src/cat/main.js"></script>
+</body>
+</html>

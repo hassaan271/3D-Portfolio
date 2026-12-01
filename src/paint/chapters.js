@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { makeCar } from './car.js';
 import { evalCamera, aim, monotone } from './path.js';
-import { createBackdrop, createGround, createRoad, followGround, createDust, titleTexture, createTitle, createSprite, blobShadow, glowTexture } from './layers.js';
-import { person, projects, orgs, skills } from '../content.js';
+import { createBackdrop, createGround, createRoad, followGround, createDust, titleTexture, createTitle, createSprite, blobShadow, glowTexture, createMotes } from './layers.js';
+import { person, orgs, deckProjects, screenFilm } from '../content.js';
+import { condensed, cardCanvas, cardBackCanvas } from './posters.js';
+import { createProjection } from './screen.js';
 
 // Five painted chapters. Each is its own Scene + camera; scroll (vh) drives them.
 //   hero      0–260   noon       → paint wipe
@@ -24,11 +26,19 @@ export const TRANSITIONS = [
   { type: 0 }, // dust veil
   { type: 0 }, // dust veil
 ];
-export const RESTS = [330, 365, 400, 435, 590, 740, 905];
+// The Deck (Code chapter): one stop per project card, spread evenly over the carousel's scroll
+export const DECK = { z: 40, from: 336, to: 444 };
+const N_CARDS = Math.max(1, deckProjects.length);
+export const DECK_RESTS = N_CARDS === 1 ? [390] : deckProjects.map((_, i) => DECK.from + (i * (DECK.to - DECK.from)) / (N_CARDS - 1));
+export const RESTS = [...DECK_RESTS, 590, 740, 905];
+/** Which card is in front, as a float: scrolling eases into a hold on each card. */
+export function deckPosition(vh) {
+  if (N_CARDS === 1) return 0;
+  const f = clamp01((vh - DECK.from) / (DECK.to - DECK.from)) * (N_CARDS - 1), i = Math.floor(f), fr = f - i;
+  return Math.min(N_CARDS - 1, i + THREE.MathUtils.smoothstep(fr, 0.28, 0.72));
+}
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
-// One format for the whole film: the 16:9 frame cropped to 2.39:1 scope with black bars top
-// and bottom. Every shot below is composed for that window (subjects kept inside the middle 74%).
-export const SCOPE = 2.39;
 const STILL = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const rel = (x, y, z) => ({ rel: [x, y, z] });
@@ -73,6 +83,23 @@ function craneArc(from, to, steps = 14) {
 }
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
+/** A chapter headline in the opening's style: giant condensed type standing out in the landscape,
+ *  centred on `at`, turned toward `face`, and faded in and out over `fade` = [in0, in1, out0, out1] vh.
+ *  `dim` darkens it for dusk and night so it sits in the light of the scene. */
+function landmark(scene, { kicker, accent, lines, height, at, face, fade, dim = 1, haze }) {
+  const t = createTitle(titleTexture({ kicker, accent, lines, haze }), height);
+  const w = t.userData.width, ry = Math.atan2(face.x - at.x, face.z - at.z);
+  t.rotation.y = ry;
+  t.position.set(at.x - Math.cos(ry) * w / 2, 0, at.z + Math.sin(ry) * w / 2); // centre the bottom-left-origin plane
+  const m = t.userData.mesh.material, sh = t.children[1].material;
+  m.color.setScalar(dim);
+  scene.add(t);
+  return (vh) => {
+    const op = THREE.MathUtils.smoothstep(vh, fade[0], fade[1]) * (1 - THREE.MathUtils.smoothstep(vh, fade[2], fade[3]));
+    m.opacity = op; sh.opacity = op; t.visible = op > 0.01;
+  };
+}
+
 export async function loadFonts() {
   try { await Promise.all(['800 80px Archivo', '500 20px "Geist Mono"', 'italic 400 40px "Instrument Serif"'].map((f) => document.fonts.load(f, 'AHMx01'))); } catch { /* system fonts */ }
 }
@@ -89,30 +116,6 @@ function composite(img, face, draw) {
   g.restore();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   t.image = c; return t;
-}
-
-function condensed(g, text, x, y, px, color, maxW) {
-  g.save(); g.font = `800 ${px}px Archivo`;
-  let w = g.measureText(text).width * 0.72;
-  if (maxW && w > maxW) { px *= maxW / w; g.font = `800 ${px}px Archivo`; w = maxW; }
-  g.scale(0.72, 1); g.fillStyle = color; g.fillText(text, x / 0.72, y); g.restore();
-  return px;
-}
-
-function projectPoster(i) {
-  const p = projects[i];
-  return (g, w, h) => {
-    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#efe2cc'); gr.addColorStop(1, '#e2c4a2');
-    g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    // big sun disc behind the type, poster style
-    g.fillStyle = '#d4553c'; g.beginPath(); g.arc(w * 0.78, h * 0.42, h * 0.34, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#b8432f'; for (let k = 0; k < 4; k++) g.fillRect(w * 0.6, h * (0.5 + k * 0.06), w * 0.4, h * 0.022);
-    g.font = '500 30px "Geist Mono"'; g.fillStyle = '#7a2a1d';
-    g.fillText(`PROJECT ${String(i + 1).padStart(2, '0')} / ${String(projects.length).padStart(2, '0')}`, 46, 72);
-    condensed(g, p.name.toUpperCase(), 40, h * 0.68, 210, '#1f1813', w * 0.82);
-    g.font = '500 26px "Geist Mono"'; g.fillStyle = '#3b2a20';
-    g.fillText((p.stack.length ? p.stack.join(' · ') : 'Open the case study →').toUpperCase(), 46, h - 52);
-  };
 }
 
 function togetherPoster() {
@@ -169,7 +172,9 @@ function base(A, o) {
   car.group.add(shadow);
   const dust = createDust(o.dust);
   car.group.add(dust.group);
-  return { scene, camera, backdrop, ground, road, car, dust, sun, catcher, state: { pos: V(0, 0, 0), look: V(0, 0, 0), f: 30, roll: 0, rig: 0.4 }, target: { pos: V(0, 0, 0), look: V(0, 0, 0), f: 30, roll: 0, rig: 0.4 } };
+  const motes = createMotes(o.motes);
+  scene.add(motes.points);
+  return { scene, camera, backdrop, ground, road, car, dust, motes, sun, catcher, state: { pos: V(0, 0, 0), look: V(0, 0, 0), f: 30, roll: 0, rig: 0.4 }, target: { pos: V(0, 0, 0), look: V(0, 0, 0), f: 30, roll: 0, rig: 0.4 } };
 }
 
 /** Each chapter: camera keys, car keys, extras; update() places everything for a given vh. */
@@ -210,7 +215,9 @@ function chapter(A, opts, extras) {
     evalCamera(opts.cam, vh, carPos, c.target);
     c.target.pos.sub(carPos); c.target.look.sub(carPos);
     if (c.introK) c.target.pos.addScaledVector(INTRO_OFFSET, c.introK); // opening glide from high and far
-    const k = fresh ? 1 : 1 - Math.exp(-dt * 3.6); // ~0.3 s glide: fast flicks become one smooth move
+    // ~0.15 s glide: enough to merge wheel steps into one move, short enough that the camera
+    // answers the scroll at once (Lenis already smooths the input; two long filters felt sticky)
+    const k = fresh ? 1 : 1 - Math.exp(-dt * 7);
     relPos.lerp(c.target.pos, k); relLook.lerp(c.target.look, k);
     c.state.f += (c.target.f - c.state.f) * k; c.state.roll += (c.target.roll - c.state.roll) * k; c.state.rig += (c.target.rig - c.state.rig) * k;
     c.state.pos.copy(relPos).add(carPos); c.state.look.copy(relLook).add(carPos);
@@ -221,6 +228,14 @@ function chapter(A, opts, extras) {
     q.setFromAxisAngle(UP, orbit.yaw); tmp.applyQuaternion(q);
     tmp.y += tmp.length() * orbit.pitch;
     camPos.copy(c.state.look).add(tmp);
+    // parked car: the camera floats a little (a steadicam operator never stands dead still),
+    // so a held frame keeps breathing instead of freezing when the visitor stops scrolling
+    if (!STILL) {
+      const fl = (1 - moving) * Math.min(1, tmp.length() / 6);
+      camPos.x += fl * (Math.sin(t * 0.31) * 0.22 + Math.sin(t * 0.17 + 1.3) * 0.12);
+      camPos.y += fl * Math.sin(t * 0.23 + 0.6) * 0.07;
+      camPos.z += fl * Math.sin(t * 0.27 + 2.1) * 0.16;
+    }
     c.camera.setFocalLength(c.state.f * (innerWidth < innerHeight ? 0.6 : 1));
     aim(c.camera, camPos, c.state.look, c.state.roll);
     // the operator: a camera hard-mounted to the car picks up the road (fast, small, only while
@@ -240,6 +255,7 @@ function chapter(A, opts, extras) {
     c.backdrop.position.copy(c.camera.position);
     followGround([c.ground, c.road], c.camera);
     c.dust.update(t, c.camera, moving * (opts.dustAmt ?? 1));
+    c.motes.update(t, c.camera.position);
     if (exUpdate) exUpdate(vh, t, dt, carPos, mouse);
   };
   c.resize = () => { c.camera.aspect = innerWidth / innerHeight; c.camera.updateProjectionMatrix(); };
@@ -320,61 +336,112 @@ export function buildChapters(A) {
     };
   }));
 
-  // ===== Code — afternoon. Four project billboards along the road.
-  const B = [40, 76, 112, 148]; // 36 m apart: an even drive between stops
+  // ===== Code — afternoon. The Deck: the car pulls up and the projects are dealt around it as
+  // big playing cards. Scrolling turns the fan: the card in front stands tall and lit (its panel
+  // opens), upcoming cards wait in an arc round the left and behind the car, seen ones lie down
+  // in the sand like a discard pile. Works for any number of projects.
+  const D = V(0, 0, DECK.z);
+  const CAM = V(-1.2, 2.3, DECK.z - 17.5);
   out.push(chapter(A, {
     id: 'code', pano: 'p2', yaw: 0.4, groundTint: 0xf4d4bb, roadTint: 0xf5d8c2,
-    grade: { top: 0x3f7a7a, exposure: 1.0 }, sunDir: V(-40, 30, -10), sun: [0xffe2bf, 2.6], orbit: 0.1,
-    // continuous drive: slow past each billboard (never stopped), faster between them
-    carZ: [[248, B[0] - 41], ...B.flatMap((z, i) => { const R = 330 + i * 35; return [[R - 9, z - 12], [R + 9, z - 2]]; }), [470, B[3] + 16], [520, B[3] + 42]],
+    grade: { top: 0x3f7a7a, exposure: 1.0 }, sunDir: V(-40, 30, -10), sun: [0xffe2bf, 2.6], orbit: 0.08,
+    motes: { color: 0xf7e6cc, wind: [2.6, 0.12, -0.4] },
+    // drives in past the camera, parks in the middle of the deck, leaves when the last card is seen
+    carZ: [[248, DECK.z - 72], [296, DECK.z - 20], [326, DECK.z], [452, DECK.z], [480, DECK.z + 18], [520, DECK.z + 62]],
     cam: [
-      { at: 248, pos: [-3, 1.5, B[0] - 52], look: [9, 4.2, B[0]], f: 32, rig: 0.8 },
-      { at: 295, pos: [-3.1, 1.5, B[0] - 36], look: [9.5, 4.6, B[0] + 1], f: 32, rig: 0.8 },
-      // one set-up per billboard so no two stops look alike; each keeps the board left of
-      // centre (the project panel sits on the right) and the car in the lower third
-      ...B.flatMap((z, i) => {
-        const R = 330 + i * 35;
-        const SETUPS = [
-          // 1 - eye-level tracking, 32mm: the plain establishing frame, slow push past the board
-          [{ pos: [-3.2, 1.6, z - 23], look: [9.5, 3.9, z + 1.5], f: 32, rig: 0.8 }, { pos: [-3.0, 1.55, z - 14], look: [9.5, 3.8, z + 3.5], f: 34, rig: 0.8 }],
-          // 2 - low angle, 22mm at 0.45 m: the board towers, the car crosses close to the lens
-          [{ pos: [-2.6, 0.45, z - 19], look: [6.6, 5.6, z + 2], f: 22, rig: 1 }, { pos: [-2.4, 0.42, z - 11], look: [6.6, 5.4, z + 4], f: 22, rig: 1 }],
-          // 3 - long lens from far back, 65mm: compression stacks car, board and mesas together
-          [{ pos: [-1.6, 1.6, z - 50], look: [2.2, 2.7, z - 6], f: 55, rig: 0.5 }, { pos: [-1.4, 1.55, z - 40], look: [2.4, 2.7, z - 2], f: 52, rig: 0.5 }],
-          // 4 - high crane three-quarter, 30mm: looking down over the last board and the road ahead
-          [{ pos: [-6, 4.6, z - 25], look: [3.6, 1.6, z - 3], f: 26, rig: 0.1 }, { pos: [-5.6, 4.2, z - 16], look: [3.6, 1.6, z + 2], f: 26, rig: 0.1 }],
-        ][i];
-        const keys = [{ at: R - 9, ...SETUPS[0] }, { at: R + 9, ...SETUPS[1] }];
-        // between stops the camera keeps rolling with the car and drifts toward the next board
-        if (i < B.length - 1) keys.push({ at: R + 17.5, pos: [-3, 1.6, (z + B[i + 1]) / 2 - 18], look: [10, 4.8, (z + B[i + 1]) / 2 + 3], f: 32, rig: 0.8 });
-        return keys;
-      }),
-      { at: 470, pos: [-2, 1.4, B[3] + 4], look: [0, 2, B[3] + 50], f: 30, rig: 0.9 },
-      { at: 520, pos: [-2, 1.4, B[3] + 30], look: [0, 2, B[3] + 80], f: 30, rig: 0.9 },
+      // low by the road, 28mm: the car comes up from behind the lens and runs on toward the deal
+      { at: 248, pos: [-3, 1.3, DECK.z - 38], look: [0, 1.3, DECK.z], f: 28, rig: 0.5 },
+      { at: 300, pos: [-2.2, 1.9, DECK.z - 24], look: [0.5, 1.7, DECK.z], f: 30, rig: 0.4 },
+      // the table: front card left of centre, the car beside it, the panel on the right
+      { at: 328, pos: [CAM.x, CAM.y, CAM.z], look: [1.6, 2.1, DECK.z - 6], f: 32, rig: 0.15 },
+      { at: 448, pos: [CAM.x + 0.6, CAM.y + 0.05, CAM.z + 0.7], look: [1.8, 2.1, DECK.z - 6], f: 32, rig: 0.15 },
+      // and away down the road
+      { at: 472, pos: [-2, 1.6, DECK.z - 8], look: [0, 1.4, DECK.z + 40], f: 30, rig: 0.8 },
+      { at: 520, pos: [-2, 1.5, DECK.z + 22], look: [0, 1.5, DECK.z + 70], f: 30, rig: 0.9 },
     ],
   }, (c) => {
-    const boards = B.map((z, i) => {
-      const tex = composite(A.billboard.image, [196, 136, 1343, 596], projectPoster(i));
-      const s = createSprite(tex, 10.5, { depthWrite: true, order: 1 });
-      s.position.set(12.5, 0, z); s.rotation.y = Math.PI + 0.46;
-      plant(c.scene, s, 10.5, PAD.billboard, 11, 2.5);
-      c.scene.add(s); return s;
+    // cards: two planes back to back (painted front, red back), rounded by the art's alpha
+    const W = 2.5, H = 3.5, R = 8.6;
+    const backTex = new THREE.CanvasTexture(cardBackCanvas()); backTex.colorSpace = THREE.SRGBColorSpace; backTex.anisotropy = 8;
+    const cards = deckProjects.map((p) => {
+      const tex = new THREE.CanvasTexture(cardCanvas(p)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+      const g = new THREE.Group();
+      const mk = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.5, toneMapped: false });
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(W, H), mk(tex));
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(W, H), mk(backTex)); back.rotation.y = Math.PI; back.position.z = -0.015;
+      front.renderOrder = back.renderOrder = 2;
+      front.userData.project = back.userData.project = p;
+      g.add(front, back);
+      // pivot at the bottom edge, so a card flips up from lying in the sand
+      front.position.y = back.position.y = H / 2;
+      const shadow = blobShadow(W * 1.1, 1.1, 0.4, '60,22,12');
+      c.scene.add(g, shadow);
+      return { p, g, front, back, shadow };
     });
+    // the front slot sits off-axis (left of the car, seen from the camera) so the car stays in view
+    const camAngle = Math.atan2(CAM.x - D.x, -(CAM.z - D.z)), A0 = camAngle + 0.5;
+    const SP = cards.length > 9 ? (Math.PI * 2) / cards.length : 0.62;
     for (let k = 0; k < 14; k++) {
+      const x = (k % 3 === 0 ? 1 : -1) * (10 + (k * 5) % 22), z = -20 + k * 19;
+      if (Math.hypot(x, z - D.z) < 13) continue; // keep the table clear
       const s = createSprite(A.plants[(k + 2) % A.plants.length], 2.2 + (k % 3) * 1.2, { depthWrite: true, order: 1 });
-      const side = k % 3 === 0 ? 1 : -1;
-      s.position.set(side * (10 + (k * 5) % 22), 0, -20 + k * 19); s.position.y = s.geometry.parameters.height / 2 - 0.1;
-      s.rotation.y = Math.PI; c.scene.add(s);
+      s.position.set(x, s.geometry.parameters.height / 2 - 0.1, z); s.rotation.y = Math.PI; c.scene.add(s);
     }
     const clouds = A.clouds ? createSprite(A.clouds, 240, { order: -7, opacity: 0.7 }) : null;
     if (clouds) c.scene.add(clouds);
-    return { boards, update(vh, t) { if (clouds) { clouds.position.set(-40 + (t * 1.5) % 120, 110, 760); clouds.lookAt(c.camera.position); } } };
+    const headline = landmark(c.scene, { kicker: 'Chapter 01 · Code', accent: 'the', lines: ['Code'], height: 38, at: V(-34, 0, 235), face: V(-3, 0, 0), fade: [236, 262, 318, 342], haze: '#e9b494' });
+    const smooth = (x, a, b) => THREE.MathUtils.smoothstep(x, a, b);
+    const st = cards.map(() => ({ stand: 0, lift: 0, glow: 0 }));
+    return {
+      cards: cards.flatMap((k) => [k.front, k.back]),
+      rests: DECK_RESTS,
+      /** index of the card held in front at this scroll position, or -1 between cards / outside */
+      activeProject(vh) {
+        if (vh < 322 || vh > 456) return -1;
+        const f = deckPosition(vh), i = Math.round(f);
+        return Math.abs(f - i) < 0.12 ? i : -1;
+      },
+      update(vh, t, dt) {
+        headline(vh);
+        if (clouds) { clouds.position.set(-40 + (t * 1.5) % 120, 110, 760); clouds.lookAt(c.camera.position); }
+        const f = deckPosition(vh), k1 = 1 - Math.exp(-Math.min(dt, 0.1) * 8);
+        cards.forEach((cd, i) => {
+          const o = i - f;                                    // <0 seen, 0 in front, >0 upcoming
+          const dealt = smooth(vh, 298 + i * 2.5, 316 + i * 2.5);
+          const discarded = smooth(-o, 0.55, 1.05);
+          const front = Math.max(0, 1 - Math.abs(o) * 1.6);
+          const s0 = st[i];
+          s0.stand += ((dealt * (1 - discarded)) - s0.stand) * k1;   // 1 standing, 0 lying in the sand
+          s0.lift += (front - s0.lift) * k1;
+          // seen cards all go to one discard pile (front right of the car), each a little askew
+          const a = A0 + Math.max(o, -1.25) * SP;
+          const x = D.x + R * Math.sin(a) + (o < -1 ? Math.sin(i * 7.3) * 0.25 : 0), z = D.z - R * Math.cos(a) + (o < -1 ? Math.cos(i * 5.1) * 0.25 : 0);
+          // face the camera, with a quarter of the fan's own turn left in so the arc reads
+          // (blended along the shortest way round, angles wrap at +-pi)
+          const camYaw = Math.atan2(CAM.x - x, CAM.z - z), fanYaw = Math.atan2(Math.sin(a), -Math.cos(a));
+          const yaw = camYaw + Math.atan2(Math.sin(fanYaw - camYaw), Math.cos(fanYaw - camYaw)) * 0.25 + (o < -1 ? Math.sin(i * 3.7) * 0.3 : 0);
+          const bob = Math.sin(t * 1.3 + i * 1.7) * 0.05 * s0.stand;
+          cd.g.position.set(x, 0.02 + (o < -0.5 ? i * 0.012 : 0) + bob + s0.lift * 0.35 * s0.stand, z); // stacked on the pile
+          cd.g.rotation.set(-(1 - s0.stand) * (Math.PI / 2 - 0.02), yaw, 0, 'YXZ');
+          const sc = 0.001 + dealt * (1 + s0.lift * 0.14);
+          cd.g.scale.setScalar(sc);
+          // the front card is fully lit; the rest of the deck sits a little back in the shade
+          const shade = 0.6 + 0.4 * Math.max(s0.lift, 1 - s0.stand);
+          cd.front.material.color.setScalar(shade); cd.back.material.color.setScalar(shade);
+          cd.g.visible = dealt > 0.001;
+          cd.shadow.position.set(x, 0.04, z); cd.shadow.rotation.z = -yaw;
+          cd.shadow.scale.set(sc, sc * (0.4 + (1 - s0.stand) * 2.6), 1);
+          cd.shadow.material.opacity = 0.4 * dealt;
+        });
+      },
+    };
   }));
 
   // ===== Camera — golden hour. The drive-in screen (blank for now).
   out.push(chapter(A, {
     id: 'camera', pano: 'p3', yaw: 0.2, groundTint: 0xf2b48c, roadTint: 0xf0b088,
     grade: { top: 0x7a5a5e, exposure: 1.0 }, sunDir: V(-60, 12, 80), sun: [0xffb070, 2.4], hemi: [0xf0b590, 0x6a3020, 1.4], orbit: 0.1,
+    motes: { color: 0xffd9a0, opacity: 0.7, size: 0.1, wind: [1.6, 0.2, -0.3] },
     carZ: [[500, -45], [560, 20], [640, 21], [700, 24]],
     cam: [
       // low wide roadside, 24mm: the car blows past the lens toward the far screen
@@ -396,7 +463,10 @@ export function buildChapters(A) {
     frame.position.set(0, 0, 72); frame.rotation.y = Math.PI;
     plant(c.scene, frame, W / 1.5, PAD.screen, W * 0.95, 5);
     c.scene.add(frame);
-    // the screen stays blank for now (the film was taken off; something else will go here)
+    // the picture: the reel plays on the face of the screen (title card until the file exists)
+    // face corners measured from the art (the painting leans in perspective: left edge 205->157 px,
+    // right edge 1338->1387 px, from y 189 to 683); the railing in front of it is kept by colour
+    const projection = createProjection(frame, { corners: { tl: [206, 190], tr: [1337, 190], bl: [158, 682], br: [1386, 682] }, iw: 1536, ih: 1024, src: screenFilm?.screen ?? null });
     // speaker posts in rows
     const postMat = new THREE.MeshLambertMaterial({ color: 0x4a2c20 });
     for (const z of [34, 44]) for (let x = -14; x <= 14; x += 7) {
@@ -411,13 +481,15 @@ export function buildChapters(A) {
       s.rotation.y = Math.PI; c.scene.add(s);
     }
     const glow = new THREE.PointLight(0xfff0d8, 30, 60, 1.4); glow.position.set(0, 8, 60); c.scene.add(glow);
-    return {};
+    const headline = landmark(c.scene, { kicker: 'Chapter 02 · Camera', accent: 'behind the', lines: ['Camera'], height: 12, at: V(40, 0, 70), face: V(5, 0, -6), fade: [470, 496, 512, 532], dim: 0.96, haze: '#e69a6c' });
+    return { screen: projection.mesh, sleep: (t) => projection.update(t, false, false), update(vh, t) { headline(vh); projection.update(t, vh > 430 && vh < 720, vh > 480 && vh < 690); } };
   }));
 
   // ===== Together — dusk. The diner, its neon, the car parked out front.
   out.push(chapter(A, {
     id: 'together', pano: 'p3', yaw: 2.2, groundTint: 0x9a7f9a, roadTint: 0x9a8098,
     grade: { top: 0x2c2c55, exposure: 0.85, sat: 0.9, dusk: 0.75, duskCol: 0x403070 }, sunDir: V(40, 8, -40), sun: [0xff9a6a, 1.2], hemi: [0x6a6aa8, 0x3a2030, 1.1], orbit: 0.1, shadow: 0.4,
+    motes: { color: 0xd8c4e0, opacity: 0.45, wind: [1.2, 0.1, -0.2] },
     // pulls into the spot while still rolling (one smooth arc), then eases to a stop already straight
     carZ: [[660, -45], [690, -8], [706, 11], [732, 19.4], [800, 19.4]], carX: [[660, 0], [684, 0], [710, -6.2], [800, -6.2]],
     dust: { color: 0xc6b3c4, shade: 0x7a6280 },
@@ -450,6 +522,7 @@ export function buildChapters(A) {
       s.rotation.y = Math.PI; s.material.color.setScalar(0.55); c.scene.add(s);
     }
     c.car.setLights(1);
+    // no landmark headline here: the diner's own neon sign names this chapter
     return {};
   }));
 
@@ -457,6 +530,7 @@ export function buildChapters(A) {
   out.push(chapter(A, {
     id: 'finale', pano: 'p5', yaw: 0.1, groundTint: 0x34406e, roadTint: 0x3a4676,
     grade: { top: 0x06122e, exposure: 1.0 }, sunDir: V(30, 40, 60), sun: [0x9fb3ff, 0.6], hemi: [0x3a4a8a, 0x1a1430, 0.8], orbit: 0.12, shadow: 0.35,
+    motes: { color: 0xffb862, count: 90, size: 0.07, opacity: 0.9, additive: true, box: [40, 6, 50], wind: [0.25, 0.18, 0.1] },
     carZ: [[820, 0], [1000, 0]], dustAmt: 0,
     cam: [
       // long lens through the dark, 50mm: firelight, car and tent stacked close together
@@ -496,8 +570,10 @@ export function buildChapters(A) {
     // headlights wash the ground ahead of the car
     c.road.material.uniforms.uLightPos.value.set(0, 0, 9); c.road.material.uniforms.uLightR.value = 6; c.road.material.uniforms.uLight.value.set(0.35, 0.32, 0.26);
     c.car.setLights(1);
+    const headline = landmark(c.scene, { kicker: 'Chapter 04 · Contact', accent: "let's", lines: ['Talk'], height: 38, at: V(96, 0, 150), face: V(-16, 0, -18), fade: [800, 826, 860, 880], dim: 0.5, haze: '#3a4676' });
     return {
       update(vh, t) {
+        headline(vh);
         const f = 0.8 + 0.2 * Math.sin(t * 13) * Math.sin(t * 7.7) + 0.1 * Math.sin(t * 31);
         flames.forEach((m, k) => { m.scale.set(1 + 0.08 * Math.sin(t * (9 + k * 3)), f + 0.1 * Math.sin(t * (11 + k)), 1); m.lookAt(c.camera.position.x, fire.position.y + m.position.y, c.camera.position.z); });
         fl.intensity = 22 * f;

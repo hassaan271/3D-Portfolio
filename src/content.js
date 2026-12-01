@@ -18,19 +18,43 @@ export const person = {
   ],
 };
 
+// ---------------------------------------------------------------- projects
+// Every project lives in this one list. To add one, copy the template, fill what you know and
+// leave the rest null: nothing else in the code needs to change.
+//
+// Every project becomes a card in The Deck, dealt around the car in the Code chapter, and a card in
+// the full index at #/work (with a Built / Building filter). Any number of projects works.
+//   featured: true  -> dealt first (featured projects in list order, then the rest)
+//   status          -> 'built' | 'building' | null   (null hides the chip)
+//   cover           -> optional image for the project page header; without one the page uses the
+//                      card's own generated desert painting
+//
+//   { slug: 'my-app', name: 'My App', status: 'building', year: 2026, kind: 'Web app',
+//     summary: null, role: null, stack: [], live: null, github: null, cover: null, featured: false },
 export const projects = [
-  { slug: 'krishimitra', name: 'KrishiMitra', summary: null, role: null, stack: [], live: null, github: null },
-  { slug: 'indiauncovered', name: 'IndiaUncovered', summary: null, role: null, stack: [], live: null, github: null },
-  { slug: 'skinora', name: 'Skinora', summary: null, role: null, stack: [], live: null, github: null },
-  { slug: 'iccmm-2026', name: 'ICCMM-2026', summary: null, role: null, stack: [], live: null, github: null },
+  { slug: 'krishimitra', name: 'KrishiMitra', status: null, year: null, kind: null, summary: null, role: null, stack: [], live: null, github: null, cover: null, featured: true },
+  { slug: 'indiauncovered', name: 'IndiaUncovered', status: null, year: null, kind: null, summary: null, role: null, stack: [], live: null, github: null, cover: null, featured: true },
+  { slug: 'skinora', name: 'Skinora', status: null, year: null, kind: null, summary: null, role: null, stack: [], live: null, github: null, cover: null, featured: true },
+  { slug: 'iccmm-2026', name: 'ICCMM-2026', status: null, year: null, kind: null, summary: null, role: null, stack: [], live: null, github: null, cover: null, featured: true },
+  // summary from the live site's own copy; status, year, role and stack still to confirm
+  { slug: 'exoverse', name: 'ExoVerse', status: null, year: null, kind: 'Web app', summary: 'Explore worlds beyond our solar system: distant planets and planetary systems, built on real NASA Exoplanet Archive data with AI-powered scientific exploration.', role: null, stack: [], live: 'https://exoverse-bay.vercel.app/', github: null, cover: null, featured: false },
 ];
 
+// derived (do not edit): the order the cards are dealt in
+export const deckProjects = [...projects.filter((p) => p.featured), ...projects.filter((p) => !p.featured)];
+export const STATUS_LABEL = { built: 'Built', building: 'Building' };
+
 // Video work. Every category points at the one clip we have until the real cuts exist.
+//   instagram -> the film page plays it through Instagram's own embed (no download needed)
+//   screen    -> a local copy (mp4, ideally under ~4 MB) that plays on the drive-in screen in the
+//                camera chapter; Instagram video can't be streamed into the 3D scene directly
 export const films = [
   { id: 'commercial', label: 'Commercial', src: '/video/film.mp4', title: 'Commercial work' },
   { id: 'brand', label: 'Brand', src: '/video/film.mp4', title: 'Brand films' },
-  { id: 'reels', label: 'Reels', src: '/video/film.mp4', title: 'Reels' },
+  { id: 'reels', label: 'Reels', src: null, title: 'Reels', instagram: 'https://www.instagram.com/reel/De_zuUlMTbM/', screen: '/video/reel.mp4' },
 ];
+/** The film shown on the drive-in screen (and opened by clicking it). */
+export const screenFilm = films.find((f) => f.screen) ?? null;
 
 export const orgs = [
   { org: 'NSS MJCET', role: 'Governing Body · Chief of External Affairs' },

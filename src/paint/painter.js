@@ -108,7 +108,7 @@ void main() {
 
 const finishFrag = /* glsl */ `
 uniform sampler2D tDiffuse, tPaper;
-uniform float uTime, uGrain, uVig, uSharp, uBars, uWeave;
+uniform float uTime, uGrain, uVig, uSharp, uWeave;
 uniform vec2 uRes;
 varying vec2 vUv;
 float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -130,9 +130,6 @@ void main() {
   col += (h(vUv * uRes + fract(uTime) * 91.0) - 0.5) * uGrain; // film grain
   vec2 q = vUv - 0.5;
   col *= 1.0 - uVig * dot(q, q);
-  // scope letterbox: hard black bars top and bottom (1 px anti-aliased edge)
-  float e = min(vUv.y, 1.0 - vUv.y);
-  col *= smoothstep(uBars - px.y, uBars + px.y, e);
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -166,13 +163,7 @@ function paperTexture() {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 
-/** Height of each letterbox bar, as a fraction of the screen, for a given screen aspect.
- *  Landscape screens narrower than scope get bars; portrait phones and ultrawides do not. */
-export function barsFor(aspect, scope) {
-  return aspect < 1.15 || aspect >= scope ? 0 : (1 - aspect / scope) / 2;
-}
-
-export function createPainter(renderer, { lowPower, paint = false, scope = 2.39, weave = true }) {
+export function createPainter(renderer, { lowPower, paint = false, weave = true }) {
   const opts = { type: THREE.HalfFloatType, depthBuffer: true };
   const rtA = new THREE.WebGLRenderTarget(1, 1, { ...opts, samples: lowPower ? 0 : 4 });
   const rtB = new THREE.WebGLRenderTarget(1, 1, { ...opts, samples: lowPower ? 0 : 4 });
@@ -192,7 +183,7 @@ export function createPainter(renderer, { lowPower, paint = false, scope = 2.39,
   }));
   const finish = new FullScreenQuad(new THREE.ShaderMaterial({
     vertexShader: quadVert, fragmentShader: finishFrag, depthTest: false, depthWrite: false, toneMapped: true,
-    uniforms: { tDiffuse: { value: rtD.texture }, tPaper: { value: paper }, uTime: { value: 0 }, uGrain: { value: 0.014 }, uVig: { value: 0.32 }, uSharp: { value: 0.55 }, uBars: { value: 0 }, uWeave: { value: 1 }, uRes: { value: res } },
+    uniforms: { tDiffuse: { value: rtD.texture }, tPaper: { value: paper }, uTime: { value: 0 }, uGrain: { value: 0.014 }, uVig: { value: 0.32 }, uSharp: { value: 0.55 }, uWeave: { value: 1 }, uRes: { value: res } },
   }));
 
   function setSize(w, h) {
@@ -201,9 +192,6 @@ export function createPainter(renderer, { lowPower, paint = false, scope = 2.39,
     [rtA, rtB, rtC, rtD].forEach((rt) => rt.setSize(W, H));
     res.set(W, H);
     kuwahara.material.uniforms.uTexel.value.set(1 / W, 1 / H);
-    const bars = barsFor(w / h, scope);
-    finish.material.uniforms.uBars.value = bars;
-    document.documentElement.style.setProperty('--bar', `${Math.round(bars * h)}px`);
   }
   finish.material.uniforms.uWeave.value = weave ? 1 : 0;
 

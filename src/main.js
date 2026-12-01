@@ -3,12 +3,12 @@ import gsap from 'gsap';
 import Lenis from 'lenis';
 import { createPainter } from './paint/painter.js';
 import { loadCarSource } from './paint/car.js';
-import { buildChapters, loadFonts, TIMELINE, TRANSITIONS, RESTS, SCOPE } from './paint/chapters.js';
+import { buildChapters, loadFonts, TIMELINE, TRANSITIONS, RESTS } from './paint/chapters.js';
 import { createCursor, magnetic } from './ui/cursor.js';
 import { createSound } from './ui/sound.js';
 import { createPages } from './ui/pages.js';
 import { createInk } from './ui/ink.js';
-import { person, projects, films, orgs, skills } from './content.js';
+import { person, projects, deckProjects, STATUS_LABEL, films, screenFilm, orgs, skills } from './content.js';
 
 gsap.ticker.lagSmoothing(0);
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -27,12 +27,15 @@ const END = 1000;
 
 // ---------------------------------------------------------------- renderer
 const renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: false, powerPreference: 'high-performance', stencil: false });
-renderer.setPixelRatio(Math.min(devicePixelRatio, lowPower ? 1 : 1.75));
+// adaptive resolution: start at MAX_PR and step down (never below 1) when frames run long
+const MAX_PR = Math.min(devicePixelRatio, lowPower ? 1 : 1.75);
+let pixelRatio = MAX_PR;
+renderer.setPixelRatio(pixelRatio);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-const painter = createPainter(renderer, { lowPower, paint: params.has('paint'), scope: SCOPE, weave: !reduced });
+const painter = createPainter(renderer, { lowPower, paint: params.has('paint'), weave: !reduced });
 
 // ---------------------------------------------------------------- loader
 let progress = 0;
@@ -71,6 +74,10 @@ const chapters = buildChapters(A);
 const pmrem = new THREE.PMREMGenerator(renderer);
 chapters.forEach((c) => { const s = new THREE.Scene(); s.add(c.backdrop.clone()); c.scene.environment = pmrem.fromScene(s, 0.03).texture; c.scene.environmentIntensity = 1.1; });
 pmrem.dispose();
+// warm every chapter while the loader is up: compile its shaders (each scene has its own light
+// set, so the car's materials need a variant per chapter) and upload its textures. Without this
+// the first scroll into chapters 2-5 stalled for a few frames while the GPU caught up.
+await Promise.all(chapters.map((c) => (renderer.compileAsync ? renderer.compileAsync(c.scene, c.camera) : renderer.compile(c.scene, c.camera))));
 progress = 1;
 
 function resize() {
@@ -83,7 +90,7 @@ function resize() {
 let lastSize = '';
 
 // ---------------------------------------------------------------- scroll
-const lenis = new Lenis({ lerp: reduced ? 1 : 0.055, smoothWheel: !reduced, wheelMultiplier: 0.85, touchMultiplier: 1.4, syncTouch: true, syncTouchLerp: 0.08 });
+const lenis = new Lenis({ lerp: reduced ? 1 : 0.085, smoothWheel: !reduced, wheelMultiplier: 0.85, touchMultiplier: 1.4, syncTouch: true, syncTouchLerp: 0.08 });
 let vhPx = innerHeight || 800;
 addEventListener('resize', () => { if (Math.abs(innerHeight - vhPx) > 140 || innerWidth !== lastW) { vhPx = innerHeight; lastW = innerWidth; } });
 let lastW = innerWidth;
@@ -131,7 +138,7 @@ const CAPTIONS = [
 // narration for the "Let's talk" drive: the story of the trip to the conversation
 const RIDE_CAPTIONS = [
   [0, 110, "Let's talk. It's a short drive from here."], [110, 236, 'Taking the scenic route, past the work.', 'right'],
-  [300, 460, 'First, the projects. Four of them, side by side on the road.'], [466, 560, 'Golden hour. The camera side of the work.', 'right'],
+  [300, 460, 'First, the projects. He deals them out like cards.'], [466, 560, 'Golden hour. The camera side of the work.', 'right'],
   [600, 690, 'Dusk falls on the way.'], [690, 790, 'A stop at the diner: the people he works with.', 'right'],
   [800, 880, 'Night now. The fire is already lit.'], [880, 1000, "We're here. Let's talk."],
 ];
@@ -142,18 +149,23 @@ let capIdx = -1;
 const pPanel = $('#projectPanel');
 let shownProject = -1;
 function renderProject(i) {
-  const p = projects[i];
+  const p = deckProjects[i];
+  const n = projects.indexOf(p) + 1;
+  const meta = [p.status && STATUS_LABEL[p.status], p.kind, p.year].filter(Boolean);
+  // only confirmed facts: an empty stack shows no chips (it used to show generic skills instead)
   pPanel.innerHTML = `
-    <p class="caps kicker">01 · Code — Project ${String(i + 1).padStart(2, '0')} / ${String(projects.length).padStart(2, '0')}</p>
-    <h2 class="display">${esc(p.name)}</h2>
+    <p class="caps kicker">01 · Code — Project ${String(n).padStart(2, '0')} / ${String(projects.length).padStart(2, '0')}</p>
+    <h2 class="display" style="font-size:${Math.round(Math.min(70, 330 / (p.name.length * 0.44)))}px">${esc(p.name)}</h2>
+    ${meta.length ? `<p class="caps" style="color:#8a5a44">${meta.map(esc).join(' · ')}</p>` : ''}
     ${p.summary ? `<p>${esc(p.summary)}</p>` : ''}
     ${p.role ? `<p class="caps" style="margin-top:8px;color:#8a5a44">${esc(p.role)}</p>` : ''}
-    ${p.stack.length ? `<div class="chips">${p.stack.map((s) => `<span>${esc(s)}</span>`).join('')}</div>` : `<div class="chips">${skills.technology.slice(0, 3).map((s) => `<span>${esc(s)}</span>`).join('')}</div>`}
+    ${p.stack.length ? `<div class="chips">${p.stack.map((s) => `<span>${esc(s)}</span>`).join('')}</div>` : ''}
     <div class="row">
       <a class="btn-primary" href="#/work/${p.slug}"><span>Open project</span></a>
       ${p.live ? `<a class="btn-line" href="${esc(p.live)}" target="_blank" rel="noopener">Live ↗</a>` : ''}
       ${p.github ? `<a class="btn-line" href="${esc(p.github)}" target="_blank" rel="noopener">GitHub ↗</a>` : ''}
-    </div>`;
+    </div>
+    <a class="link all-work" href="#/work">All ${projects.length} projects →</a>`;
 }
 
 // cinema panel
@@ -219,9 +231,9 @@ const setOn = (el, on) => {
 
 // ---------------------------------------------------------------- menu (with chapter cards rendered from the scenes)
 const menu = $('#menu'), menuBtn = $('#menuBtn');
-$('#menuLinks').innerHTML = NAV.map((n) => `<a href="#/" data-v="${n.vh}">${n.name}</a>`).join('');
+$('#menuLinks').innerHTML = NAV.map((n) => `<a href="#/" data-v="${n.vh}">${n.name}</a>`).join('') + `<a href="#/work" data-index>All work <sup>${projects.length}</sup></a><a href="/cat.html" data-page>The cat</a>`;
 $('#menuFoot').innerHTML = `<span>${esc(person.first)} ${esc(person.last)}</span><span>${person.socials.map((s) => `<a href="${esc(s.href)}" target="_blank" rel="noopener">${esc(s.label)}</a>`).join(' · ')}</span>`;
-$('#menuLinks').querySelectorAll('a').forEach((a, i) => { a.style.transitionDelay = `${0.08 + i * 0.05}s`; a.addEventListener('click', async (e) => { e.preventDefault(); await closeMenu(); goTo(+a.dataset.v, true); }); });
+$('#menuLinks').querySelectorAll('a').forEach((a, i) => { a.style.transitionDelay = `${0.08 + i * 0.05}s`; a.addEventListener('click', async (e) => { e.preventDefault(); await closeMenu(); if (a.hasAttribute('data-page')) location.href = a.href; else if (a.hasAttribute('data-index')) location.hash = '#/work'; else goTo(+a.dataset.v, true); }); });
 let cardsBuilt = false;
 function buildCards() {
   const W = 480, H = 210;
@@ -292,7 +304,7 @@ const ride = { active: false, tl: null, target: 905 };
 const rideUi = $('#rideUi');
 // one continuous move: speed dips smoothly near each stop (never to zero), so it reads as a
 // single camera take rather than stop-and-go legs. About 16 s from the top, less from further down.
-const SLOW = [330, 365, 400, 435, 590, 740];
+const SLOW = RESTS.filter((r) => r < 900); // every card in the deck, the drive-in, the diner
 function rideProfile(from, to) {
   const N = 600, vs = new Float32Array(N + 1), ts = new Float32Array(N + 1);
   let t = 0;
@@ -352,36 +364,45 @@ const pagesApi = createPages({
   reduced,
   onOpen: () => lenis.stop(),
   onClose: () => lenis.start(),
-  coverFor: (i) => {
-    const src = chapters[1].boards[i].material.map.image;
-    const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
-    c.getContext('2d').drawImage(src, 0, 0); return c;
-  },
+
 });
 
-// ---------------------------------------------------------------- hover: billboards open their project
+// ---------------------------------------------------------------- hover: things in the scene that open a page
+// chapter 1: cards in the deck open their project; chapter 2: the drive-in screen opens the reel
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-let hoveredBoard = -1;
+const targets = { 1: chapters[1].cards, 2: chapters[2].screen && screenFilm ? [chapters[2].screen] : [] };
+function linkOf(o) {
+  if (o === chapters[2].screen) return { label: 'Watch the reel', href: `#/film/${screenFilm.id}` };
+  const p = o.userData.project;
+  return { label: `Open ${p.name}`, href: `#/work/${p.slug}` };
+}
+let hovered = null;
 function updateHover(activeIdx) {
-  let hit = -1;
-  if (cursor.active && !cursor.overUI && activeIdx === 1 && !jump.active) {
+  let hit = null;
+  if (cursor.active && !cursor.overUI && targets[activeIdx]?.length && !jump.active) {
     ndc.set((cursor.x / innerWidth) * 2 - 1, -(cursor.y / innerHeight) * 2 + 1);
-    ray.setFromCamera(ndc, chapters[1].camera);
-    const h = ray.intersectObjects(chapters[1].boards, false)[0];
-    if (h) hit = chapters[1].boards.indexOf(h.object);
+    ray.setFromCamera(ndc, chapters[activeIdx].camera);
+    const h = ray.intersectObjects(targets[activeIdx], false)[0];
+    if (h) hit = linkOf(h.object);
   }
-  if (hit !== hoveredBoard) {
-    hoveredBoard = hit;
-    cursor.setScreen(null, hit >= 0 ? `Open ${projects[hit].name}` : null);
-    document.documentElement.style.cursor = hit >= 0 ? 'pointer' : '';
+  if (hit?.href !== hovered?.href) {
+    hovered = hit;
+    cursor.setScreen(null, hit ? hit.label : null);
+    document.documentElement.style.cursor = hit ? 'pointer' : '';
   }
 }
-$('#gl').addEventListener('click', () => { if (hoveredBoard >= 0) location.hash = `#/work/${projects[hoveredBoard].slug}`; });
+$('#gl').addEventListener('click', () => { if (hovered) location.hash = hovered.href; });
 
 // ---------------------------------------------------------------- frame
 const clock = new THREE.Clock();
 const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
 addEventListener('pointermove', (e) => { mouse.tx = (e.clientX / innerWidth) * 2 - 1; mouse.ty = (e.clientY / innerHeight) * 2 - 1; }, { passive: true });
+// the nav cat watches the cursor wherever it goes
+const catPupils = [...document.querySelectorAll('.cat-pupil')], catBtn = $('.cat-btn');
+addEventListener('pointermove', (e) => {
+  const r = catBtn.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), d = Math.hypot(dx, dy) || 1, m = Math.min(1, d / 200);
+  catPupils.forEach((p) => p.setAttribute('transform', `translate(${(dx / d) * m * 1.7} ${(dy / d) * m * 1.5})`));
+}, { passive: true });
 addEventListener('deviceorientation', (e) => { if (e.gamma != null) { mouse.tx = THREE.MathUtils.clamp(e.gamma / 30, -1, 1); mouse.ty = THREE.MathUtils.clamp((e.beta - 45) / 40, -1, 1); } });
 const heroMeta = $('#heroMeta'), sliceTitle = $('#sliceTitle'), nav = $('#nav'), progressFill = $('#progressFill'), foot = $('#foot');
 let lastVh = 0, navHidden = false, started = false;
@@ -399,11 +420,27 @@ function pick(vh) {
   return { a: TIMELINE.length - 1, b: null, p: 0, type: 0 };
 }
 
+// frame budget: if frames average over ~22 ms for a second, drop the pixel ratio a step; if they
+// stay under ~12 ms for a few seconds, step back up. Ignored while the tab is hidden.
+const perf = { acc: 0, n: 0, good: 0 };
+function adaptResolution(dt) {
+  if (document.hidden || dt <= 0 || dt >= 0.1) return;
+  perf.acc += dt; perf.n++;
+  if (perf.acc < 1) return;
+  const avg = perf.acc / perf.n; perf.acc = 0; perf.n = 0;
+  let next = pixelRatio;
+  if (avg > 0.022 && pixelRatio > 1) { next = Math.max(1, pixelRatio - 0.25); perf.good = 0; }
+  else if (avg < 0.012) { if (++perf.good >= 4 && pixelRatio < MAX_PR) { next = Math.min(MAX_PR, pixelRatio + 0.25); perf.good = 0; } }
+  else perf.good = 0;
+  if (next !== pixelRatio) { pixelRatio = next; renderer.setPixelRatio(pixelRatio); resize(); }
+}
+
 function frame(time) {
   lenis.raf(time);
   const size = `${innerWidth}x${innerHeight}`;
   if (size !== lastSize) { lastSize = size; resize(); }
   const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+  adaptResolution(dt);
   mouse.x += (mouse.tx - mouse.x) * Math.min(1, dt * 4); mouse.y += (mouse.ty - mouse.y) * Math.min(1, dt * 4);
   const vh = effectiveVh(Math.max(0, Math.min(END, scrollVh())));
   let s = pick(vh);
@@ -413,9 +450,11 @@ function frame(time) {
     A0.update(jump.active ? TIMELINE[jump.from].start + 20 : vh, t, dt, mouse);
     if (B0) B0.update(jump.active ? jump.toVh : vh, t, dt, mouse);
     painter.render(A0, B0, s.p, s.type, t);
+    // chapters off screen get no update: let them stop anything running (the screen's video)
+    chapters.forEach((c) => { if (c !== A0 && c !== B0) c.sleep?.(t); });
     updateUI(vh, s, dt);
     updateHover(s.b === null ? s.a : -1);
-  }
+  } else chapters.forEach((c) => c.sleep?.(t)); // a page covers the scene: stop the screen's video
   lastVh = vh;
   requestAnimationFrame(frame);
 }
@@ -441,7 +480,7 @@ function updateUI(vh, s) {
     sliceTitle.style.transform = `translateX(${(0.5 - s.p) * 12}vw) scale(${0.96 + 0.04 * k})`;
   } else sliceTitle.style.opacity = '0';
   // panels
-  let pi = -1; RESTS.slice(0, 4).forEach((r, i) => { if (Math.abs(vh - r) < 13) pi = i; });
+  const pi = chapters[1].activeProject(vh); // the card held in front of the deck
   if (pi !== shownProject && pi >= 0) renderProject(pi);
   shownProject = pi;
   const quiet = jump.active;
@@ -464,7 +503,7 @@ function updateUI(vh, s) {
 // first frame, then the reveal
 resize();
 requestAnimationFrame(frame);
-if (location.hash.startsWith('#/work/') || location.hash.startsWith('#/film/')) pagesApi.go(location.hash);
+if (location.hash.startsWith('#/work') || location.hash.startsWith('#/film/')) pagesApi.go(location.hash);
 
 const introEl = $('#intro');
 if (reduced || params.has('skip')) { introEl.classList.add('gone'); started = true; }
@@ -473,7 +512,12 @@ else {
   // top-right (a giant emblem lingers a beat longer) while the camera glides into the hero shot
   await new Promise((r) => { const w = () => (shown >= 1 ? r() : requestAnimationFrame(w)); w(); });
   chapters[0].introK = 1;
-  await gsap.to('#ldMark', { scale: 0.4, opacity: 0, duration: 0.32, ease: 'power3.in', delay: 0.15 });
+  // the emblem holds a beat once the ring is full, then zooms out slowly and smoothly; it only
+  // starts fading partway through, so the zoom itself is clearly seen (it used to last 0.32 s)
+  const out = gsap.timeline({ delay: 0.4 });
+  out.to('#ldMark', { scale: 0.28, duration: 1.3, ease: 'power2.inOut' });
+  out.to('#ldMark', { opacity: 0, duration: 0.6, ease: 'power1.in' }, 0.75);
+  await out;
   ink.fill([23, 22, 21]);
   introEl.classList.add('gone');
   gsap.to(chapters[0], { introK: 0, duration: 3.0, ease: 'expo.out' });

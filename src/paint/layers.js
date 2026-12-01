@@ -276,3 +276,40 @@ export function glowTexture(inner, outer) {
   gr.addColorStop(0, inner); gr.addColorStop(1, outer); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(c);
 }
+
+// ---------------------------------------------------------------- motes
+/** Wind-blown dust (or, at night, slow drifting sparks) in a box that travels with the camera,
+ *  so the frame never goes fully still even when the visitor stops scrolling. One draw call. */
+export function createMotes({ count = 260, color = 0xf6e8d4, size = 0.09, box = [70, 14, 90], wind = [2.2, 0.15, -0.6], opacity = 0.55, additive = false } = {}) {
+  const [bx, by, bz] = box;
+  const seed = new Float32Array(count * 4);
+  for (let i = 0; i < count * 4; i++) seed[i] = Math.random();
+  const pos = new Float32Array(count * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  const mat = new THREE.PointsMaterial({ color, size, map: new THREE.CanvasTexture(c), transparent: true, opacity, depthWrite: false, sizeAttenuation: true, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, toneMapped: !additive });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  points.renderOrder = 4;
+  const wrap = (v, s) => ((v % s) + s) % s - s / 2;
+  return {
+    points,
+    update(t, cam) {
+      for (let i = 0; i < count; i++) {
+        const s = seed.subarray(i * 4, i * 4 + 4), sp = 0.6 + s[3];
+        // world-space drift plus a little swirl; wrapped into a box centred on the camera
+        const x = s[0] * bx + t * wind[0] * sp + Math.sin(t * 0.7 + s[1] * 20) * 0.6;
+        const y = s[1] * by + t * wind[1] * sp + Math.sin(t * 1.1 + s[2] * 30) * 0.25;
+        const z = s[2] * bz + t * wind[2] * sp;
+        pos[i * 3] = cam.x + wrap(x - cam.x, bx);
+        pos[i * 3 + 1] = 0.2 + ((y % by) + by) % by;
+        pos[i * 3 + 2] = cam.z + wrap(z - cam.z, bz);
+      }
+      geo.attributes.position.needsUpdate = true;
+    },
+  };
+}
